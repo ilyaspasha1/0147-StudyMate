@@ -52,15 +52,34 @@ private fun notImplementedResult(moduleName: String): AppResult.Error =
     AppResult.Error("$moduleName operations will be implemented in a later phase.")
 
 class UserRepositoryImpl(
-    @Suppress("unused") private val localDataSource: UserLocalDataSource? = null,
+    private val localDataSource: UserLocalDataSource? = null,
     @Suppress("unused") private val apiService: StudyMateApiService,
     @Suppress("unused") private val errorMapper: RemoteErrorMapper
 ) : UserRepository {
     override fun observeCurrentUser(): Flow<User?> = localDataSource?.observeCurrentUser() ?: emptyFlow()
-    override suspend fun getByLocalId(localId: Long): AppResult<User> = notImplementedResult("User")
-    override suspend fun getByEmail(email: String): AppResult<User> = notImplementedResult("User")
-    override suspend fun saveLocal(user: User): AppResult<User> = notImplementedResult("User")
-    override suspend fun clearLocalSession(): AppResult<Unit> = notImplementedResult("User")
+
+    override suspend fun getByLocalId(localId: Long): AppResult<User> {
+        val source = localDataSource ?: return notImplementedResult("User")
+        return source.getByLocalId(localId)?.let { AppResult.Success(it) }
+            ?: AppResult.Error("User not found locally.", code = 404)
+    }
+
+    override suspend fun getByEmail(email: String): AppResult<User> {
+        val source = localDataSource ?: return notImplementedResult("User")
+        return source.getByEmail(email)?.let { AppResult.Success(it) }
+            ?: AppResult.Error("User not found locally.", code = 404)
+    }
+
+    override suspend fun saveLocal(user: User): AppResult<User> {
+        val source = localDataSource ?: return notImplementedResult("User")
+        return AppResult.Success(source.upsert(user))
+    }
+
+    override suspend fun clearLocalSession(): AppResult<Unit> {
+        val source = localDataSource ?: return notImplementedResult("User")
+        source.clearCurrentUser()
+        return AppResult.Success(Unit)
+    }
 }
 
 class CourseRepositoryImpl(

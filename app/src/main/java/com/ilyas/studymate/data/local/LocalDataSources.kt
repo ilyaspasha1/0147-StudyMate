@@ -27,8 +27,10 @@ abstract class SqliteEntityLocalDataSource(
 interface UserLocalDataSource {
     fun observeCurrentUser(): Flow<User?>
     suspend fun getByLocalId(localId: Long): User?
+    suspend fun getByServerId(serverId: Long): User?
     suspend fun getByEmail(email: String): User?
     suspend fun upsert(user: User): User
+    fun setCurrentUserInMemory(user: User?)
     suspend fun clearCurrentUser()
 }
 
