@@ -4,6 +4,13 @@ import com.ilyas.studymate.data.remote.ApiResponse
 import com.ilyas.studymate.data.remote.HealthDto
 import com.ilyas.studymate.data.remote.RemoteErrorMapper
 import com.ilyas.studymate.data.remote.StudyMateApiService
+import com.ilyas.studymate.data.remote.auth.AuthSessionDto
+import com.ilyas.studymate.data.remote.auth.LoginRequestDto
+import com.ilyas.studymate.data.remote.auth.LogoutRequestDto
+import com.ilyas.studymate.data.remote.auth.LogoutResponseDto
+import com.ilyas.studymate.data.remote.auth.RefreshTokenRequestDto
+import com.ilyas.studymate.data.remote.auth.RegisterRequestDto
+import com.ilyas.studymate.data.remote.auth.UserDto
 import com.ilyas.studymate.domain.model.AppResult
 import com.ilyas.studymate.domain.model.SyncStatus
 import kotlinx.coroutines.runBlocking
@@ -56,6 +63,21 @@ class OfflineFirstSupportTest {
                 apiCalled = true
                 error("Should not be called while offline")
             }
+
+            override suspend fun register(request: RegisterRequestDto): Response<ApiResponse<AuthSessionDto>> =
+                error("Not used in this test")
+
+            override suspend fun login(request: LoginRequestDto): Response<ApiResponse<AuthSessionDto>> =
+                error("Not used in this test")
+
+            override suspend fun refresh(request: RefreshTokenRequestDto): Response<ApiResponse<AuthSessionDto>> =
+                error("Not used in this test")
+
+            override suspend fun logout(request: LogoutRequestDto): Response<ApiResponse<LogoutResponseDto>> =
+                error("Not used in this test")
+
+            override suspend fun getProfile(): Response<ApiResponse<UserDto>> =
+                error("Not used in this test")
         }
         val repo = SystemHealthRepository(
             apiService = fakeService,
