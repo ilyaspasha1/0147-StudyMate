@@ -142,7 +142,12 @@ class AuthRepositoryImpl(
             )
             when (val mapped = errorMapper.mapApiResponse(apiService.login(request))) {
                 is AppResult.Success -> persistAuthenticatedSession(mapped.data)
-                is AppResult.Error -> mapped
+                is AppResult.Error -> {
+                    if (_sessionState.value is AuthSessionState.Checking) {
+                        _sessionState.value = AuthSessionState.Unauthenticated(null)
+                    }
+                    mapped
+                }
             }
         } catch (throwable: Throwable) {
             errorMapper.mapException(throwable)
@@ -171,7 +176,13 @@ class AuthRepositoryImpl(
                 }
                 is AppResult.Error -> {
                     if (mapped.code == 401 || mapped.code == 403) {
-                        clearLocalSession(mapped.message)
+                        val current = _sessionState.value
+                        val alreadyInvalidatedByRefresh = tokenStorage.getTokens() == null &&
+                            current is AuthSessionState.Unauthenticated &&
+                            !current.message.isNullOrBlank()
+                        if (!alreadyInvalidatedByRefresh) {
+                            clearLocalSession(mapped.message)
+                        }
                     }
                     mapped
                 }
@@ -202,7 +213,13 @@ class AuthRepositoryImpl(
                 is AppResult.Success -> persistAuthenticatedSession(mapped.data)
                 is AppResult.Error -> {
                     if (mapped.code == 401 || mapped.code == 403) {
-                        clearLocalSession(mapped.message)
+                        val current = _sessionState.value
+                        val alreadyInvalidatedByRefresh = tokenStorage.getTokens() == null &&
+                            current is AuthSessionState.Unauthenticated &&
+                            !current.message.isNullOrBlank()
+                        if (!alreadyInvalidatedByRefresh) {
+                            clearLocalSession(mapped.message)
+                        }
                     }
                     mapped
                 }
