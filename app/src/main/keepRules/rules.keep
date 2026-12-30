@@ -10,3 +10,7 @@
 #-keepclassmembers class fqcn.of.javascript.interface.for.webview {
 #   public *;
 #}
+
+# Preserve Gson/Retrofit DTO fields and generic signatures for JSON serialization
+-keepattributes Signature,InnerClasses,EnclosingMethod,*Annotation*
+-keep class com.ilyas.studymate.data.remote.** { *; }

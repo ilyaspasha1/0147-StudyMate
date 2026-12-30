@@ -4,6 +4,7 @@ import android.content.Context
 import com.google.gson.Gson
 import com.google.gson.GsonBuilder
 import com.ilyas.studymate.BuildConfig
+import com.ilyas.studymate.core.util.LocalFileStorage
 import com.ilyas.studymate.data.local.SqliteUserLocalDataSource
 import com.ilyas.studymate.data.local.StudyMateDatabaseHelper
 import com.ilyas.studymate.data.local.UserLocalDataSource
@@ -60,6 +61,10 @@ class AppContainer(context: Context) {
 
     val tokenStorage: TokenStorage by lazy {
         KeystoreTokenStorage(appContext)
+    }
+
+    val localFileStorage: LocalFileStorage by lazy {
+        LocalFileStorage(appContext)
     }
 
     val userLocalDataSource: UserLocalDataSource by lazy {

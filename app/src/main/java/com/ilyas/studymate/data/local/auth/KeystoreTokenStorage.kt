@@ -2,112 +2,105 @@ package com.ilyas.studymate.data.local.auth
 
 import android.content.Context
 import android.content.SharedPreferences
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
-import java.io.IOException
+import com.ilyas.studymate.core.security.AesGcmTokenCipher
+import com.ilyas.studymate.core.security.AndroidKeystoreSecretKeyProvider
+import com.ilyas.studymate.core.security.SecretKeyProvider
 import java.security.GeneralSecurityException
 
 /**
- * Android Keystore-backed token storage using [EncryptedSharedPreferences].
- * Never stores plaintext passwords or falls back to ordinary SharedPreferences.
+ * Android Keystore-backed token storage using AES-256-GCM ciphertexts persisted in private
+ * SharedPreferences (excluded from backup and device transfer).
+ * Never stores plaintext tokens or falls back to unencrypted storage.
  */
 class KeystoreTokenStorage(
-    context: Context
+    context: Context,
+    private val keyProvider: SecretKeyProvider = AndroidKeystoreSecretKeyProvider(),
 ) : TokenStorage {
     private val appContext: Context = context.applicationContext
 
-    @Volatile
-    private var cachedPrefs: SharedPreferences? = null
-
-    private fun getOrCreateEncryptedPrefs(): SharedPreferences {
-        cachedPrefs?.let { return it }
-        return synchronized(this) {
-            cachedPrefs?.let { return it }
-            val created = try {
-                createEncryptedPrefs()
-            } catch (e: Exception) {
-                if (e is GeneralSecurityException || e is IOException) {
-                    // Delete unreadable encrypted prefs (e.g., invalidated Keystore key) and retry once.
-                    appContext.deleteSharedPreferences(PREFS_FILE_NAME)
-                    createEncryptedPrefs()
-                } else {
-                    throw e
-                }
-            }
-            cachedPrefs = created
-            created
-        }
-    }
-
-    private fun createEncryptedPrefs(): SharedPreferences {
-        val masterKey = MasterKey.Builder(appContext)
-            .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-            .build()
-        return EncryptedSharedPreferences.create(
-            appContext,
-            PREFS_FILE_NAME,
-            masterKey,
-            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-        )
-    }
+    private fun getPrefs(): SharedPreferences =
+        appContext.getSharedPreferences(PREFS_FILE_NAME, Context.MODE_PRIVATE)
 
     @Synchronized
     override fun saveTokens(tokens: AuthTokens) {
-        val prefs = getOrCreateEncryptedPrefs()
+        val prefs = getPrefs()
+        val (encryptedAccess, encryptedRefresh) = encryptWithRecovery(prefs) { key ->
+            AesGcmTokenCipher.encrypt(tokens.accessToken, key) to
+                AesGcmTokenCipher.encrypt(tokens.refreshToken, key)
+        }
         val committed = prefs.edit()
-            .putString(KEY_ACCESS_TOKEN, tokens.accessToken)
-            .putString(KEY_REFRESH_TOKEN, tokens.refreshToken)
+            .putString(KEY_ACCESS_TOKEN, encryptedAccess)
+            .putString(KEY_REFRESH_TOKEN, encryptedRefresh)
             .commit()
         check(committed) { "Failed to persist encrypted authentication tokens." }
     }
 
     @Synchronized
     override fun getTokens(): AuthTokens? {
-        val prefs = getOrCreateEncryptedPrefs()
-        val access = prefs.getString(KEY_ACCESS_TOKEN, null)?.takeIf { it.isNotBlank() }
-        val refresh = prefs.getString(KEY_REFRESH_TOKEN, null)?.takeIf { it.isNotBlank() }
-        return if (access != null && refresh != null) {
-            AuthTokens(accessToken = access, refreshToken = refresh)
-        } else {
-            null
-        }
+        val access = readDecrypted(KEY_ACCESS_TOKEN)?.takeIf { it.isNotBlank() } ?: return null
+        val refresh = readDecrypted(KEY_REFRESH_TOKEN)?.takeIf { it.isNotBlank() } ?: return null
+        return AuthTokens(accessToken = access, refreshToken = refresh)
     }
 
     @Synchronized
     override fun getAccessToken(): String? =
-        getOrCreateEncryptedPrefs().getString(KEY_ACCESS_TOKEN, null)?.takeIf { it.isNotBlank() }
+        readDecrypted(KEY_ACCESS_TOKEN)?.takeIf { it.isNotBlank() }
 
     @Synchronized
     override fun getRefreshToken(): String? =
-        getOrCreateEncryptedPrefs().getString(KEY_REFRESH_TOKEN, null)?.takeIf { it.isNotBlank() }
+        readDecrypted(KEY_REFRESH_TOKEN)?.takeIf { it.isNotBlank() }
 
     @Synchronized
     override fun saveActiveUserServerId(serverId: Long) {
-        val committed = getOrCreateEncryptedPrefs()
-            .edit()
-            .putLong(KEY_ACTIVE_USER_SERVER_ID, serverId)
+        val prefs = getPrefs()
+        val encryptedId = encryptWithRecovery(prefs) { key ->
+            AesGcmTokenCipher.encrypt(serverId.toString(), key)
+        }
+        val committed = prefs.edit()
+            .putString(KEY_ACTIVE_USER_SERVER_ID, encryptedId)
             .commit()
         check(committed) { "Failed to persist active user reference." }
     }
 
     @Synchronized
-    override fun getActiveUserServerId(): Long? {
-        val prefs = getOrCreateEncryptedPrefs()
-        return if (prefs.contains(KEY_ACTIVE_USER_SERVER_ID)) {
-            prefs.getLong(KEY_ACTIVE_USER_SERVER_ID, -1L).takeIf { it > 0L }
-        } else {
-            null
-        }
-    }
+    override fun getActiveUserServerId(): Long? =
+        readDecrypted(KEY_ACTIVE_USER_SERVER_ID)?.toLongOrNull()?.takeIf { it > 0L }
 
     @Synchronized
     override fun clearTokens() {
-        val committed = getOrCreateEncryptedPrefs()
+        val committed = getPrefs()
             .edit()
             .clear()
             .commit()
         check(committed) { "Failed to clear encrypted authentication tokens." }
+    }
+
+    private fun <T> encryptWithRecovery(
+        prefs: SharedPreferences,
+        block: (javax.crypto.SecretKey) -> T,
+    ): T = try {
+        block(keyProvider.getOrCreateKey())
+    } catch (_: GeneralSecurityException) {
+        // Invalidated Keystore key: clear unreadable prefs, rotate the key once, and retry.
+        prefs.edit().clear().commit()
+        keyProvider.resetKey()
+        block(keyProvider.getOrCreateKey())
+    }
+
+    private fun readDecrypted(key: String): String? {
+        val prefs = getPrefs()
+        val encoded = prefs.getString(key, null)?.takeIf { it.isNotBlank() } ?: return null
+        return try {
+            AesGcmTokenCipher.decrypt(encoded, keyProvider.getOrCreateKey())
+        } catch (e: Exception) {
+            if ((e is GeneralSecurityException) || (e is IllegalArgumentException)) {
+                prefs.edit().clear().commit()
+                keyProvider.resetKey()
+                null
+            } else {
+                throw e
+            }
+        }
     }
 
     companion object {

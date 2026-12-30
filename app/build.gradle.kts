@@ -17,15 +17,18 @@ android {
         versionName = "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-
-        val apiBaseUrl = providers.gradleProperty("STUDYMATE_API_BASE_URL")
-            .orElse("http://10.0.2.2:3000/api/")
-            .get()
-        buildConfigField("String", "API_BASE_URL", "\"$apiBaseUrl\"")
     }
 
+    val configuredApiBaseUrl = providers.gradleProperty("STUDYMATE_API_BASE_URL").orNull
+    val debugApiBaseUrl = configuredApiBaseUrl ?: "http://10.0.2.2:3000/api/"
+    val releaseApiBaseUrl = configuredApiBaseUrl ?: "https://api.studymate.local/api/"
+
     buildTypes {
+        debug {
+            buildConfigField("String", "API_BASE_URL", "\"$debugApiBaseUrl\"")
+        }
         release {
+            buildConfigField("String", "API_BASE_URL", "\"$releaseApiBaseUrl\"")
             optimization {
                 enable = false
             }
@@ -59,9 +62,6 @@ dependencies {
     implementation(libs.retrofit.converter.gson)
     implementation(libs.okhttp)
     implementation(libs.okhttp.logging.interceptor)
-
-    // Security & Encrypted Storage
-    implementation(libs.security.crypto)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
